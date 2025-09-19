@@ -3,8 +3,10 @@ use std::iter::FromIterator;
 use std::str::FromStr;
 use std::time::Duration;
 
-use util::{self, csv, Seconds};
-use HeaderValue;
+use http::{HeaderName, HeaderValue};
+
+use crate::util::{self, csv, Seconds};
+use crate::{Error, Header};
 
 /// `Cache-Control` header, defined in [RFC7234](https://tools.ietf.org/html/rfc7234#section-5.2)
 /// with extensions in [RFC8246](https://www.rfc-editor.org/rfc/rfc8246)
@@ -30,7 +32,6 @@ use HeaderValue;
 /// # Example
 ///
 /// ```
-/// # extern crate headers;
 /// use headers::CacheControl;
 ///
 /// let cc = CacheControl::new();
@@ -122,7 +123,13 @@ impl CacheControl {
     pub fn immutable(&self) -> bool {
         self.flags.contains(Flags::IMMUTABLE)
     }
-    /// Check if the `must_understand` directive is set.
+
+    /// Check if the `must-revalidate` directive is set.
+    pub fn must_revalidate(&self) -> bool {
+        self.flags.contains(Flags::MUST_REVALIDATE)
+    }
+
+    /// Check if the `must-understand` directive is set.
     pub fn must_understand(&self) -> bool {
         self.flags.contains(Flags::MUST_UNDERSTAND)
     }
@@ -191,11 +198,18 @@ impl CacheControl {
         self
     }
 
-    /// Set the `must_understand` directive.
+    /// Set the `must-revalidate` directive.
+    pub fn with_must_revalidate(mut self) -> Self {
+        self.flags.insert(Flags::MUST_REVALIDATE);
+        self
+    }
+
+    /// Set the `must-understand` directive.
     pub fn with_must_understand(mut self) -> Self {
         self.flags.insert(Flags::MUST_UNDERSTAND);
         self
     }
+
     /// Set the `max-age` directive.
     pub fn with_max_age(mut self, duration: Duration) -> Self {
         self.max_age = Some(duration.into());
@@ -221,16 +235,16 @@ impl CacheControl {
     }
 }
 
-impl ::Header for CacheControl {
-    fn name() -> &'static ::HeaderName {
+impl Header for CacheControl {
+    fn name() -> &'static HeaderName {
         &::http::header::CACHE_CONTROL
     }
 
-    fn decode<'i, I: Iterator<Item = &'i HeaderValue>>(values: &mut I) -> Result<Self, ::Error> {
+    fn decode<'i, I: Iterator<Item = &'i HeaderValue>>(values: &mut I) -> Result<Self, Error> {
         csv::from_comma_delimited(values).map(|FromIter(cc)| cc)
     }
 
-    fn encode<E: Extend<::HeaderValue>>(&self, values: &mut E) {
+    fn encode<E: Extend<HeaderValue>>(&self, values: &mut E) {
         values.extend(::std::iter::once(util::fmt(Fmt(self))));
     }
 }
@@ -284,16 +298,16 @@ impl FromIterator<KnownDirective> for FromIter {
                     cc.flags.insert(Flags::PROXY_REVALIDATE);
                 }
                 Directive::MaxAge(secs) => {
-                    cc.max_age = Some(Duration::from_secs(secs.into()).into());
+                    cc.max_age = Some(Duration::from_secs(secs).into());
                 }
                 Directive::MaxStale(secs) => {
-                    cc.max_stale = Some(Duration::from_secs(secs.into()).into());
+                    cc.max_stale = Some(Duration::from_secs(secs).into());
                 }
                 Directive::MinFresh(secs) => {
-                    cc.min_fresh = Some(Duration::from_secs(secs.into()).into());
+                    cc.min_fresh = Some(Duration::from_secs(secs).into());
                 }
                 Directive::SMaxAge(secs) => {
-                    cc.s_max_age = Some(Duration::from_secs(secs.into()).into());
+                    cc.s_max_age = Some(Duration::from_secs(secs).into());
                 }
             }
         }
@@ -304,7 +318,7 @@ impl FromIterator<KnownDirective> for FromIter {
 
 struct Fmt<'a>(&'a CacheControl);
 
-impl<'a> fmt::Display for Fmt<'a> {
+impl fmt::Display for Fmt<'_> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let if_flag = |f: Flags, dir: Directive| {
             if self.0.flags.contains(f) {
@@ -420,7 +434,7 @@ impl FromStr for KnownDirective {
             "" => return Err(()),
             _ => match s.find('=') {
                 Some(idx) if idx + 1 < s.len() => {
-                    match (&s[..idx], (&s[idx + 1..]).trim_matches('"')) {
+                    match (&s[..idx], (s[idx + 1..]).trim_matches('"')) {
                         ("max-age", secs) => secs.parse().map(Directive::MaxAge).map_err(|_| ())?,
                         ("max-stale", secs) => {
                             secs.parse().map(Directive::MaxStale).map_err(|_| ())?
@@ -487,6 +501,18 @@ mod tests {
         assert_eq!(headers["cache-control"], "immutable");
         assert_eq!(test_decode::<CacheControl>(&["immutable"]).unwrap(), cc);
         assert!(cc.immutable());
+    }
+
+    #[test]
+    fn test_must_revalidate() {
+        let cc = CacheControl::new().with_must_revalidate();
+        let headers = test_encode(cc.clone());
+        assert_eq!(headers["cache-control"], "must-revalidate");
+        assert_eq!(
+            test_decode::<CacheControl>(&["must-revalidate"]).unwrap(),
+            cc
+        );
+        assert!(cc.must_revalidate());
     }
 
     #[test]

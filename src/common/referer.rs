@@ -1,10 +1,10 @@
 use std::fmt;
 use std::str::FromStr;
 
-use util::HeaderValueString;
+use crate::util::HeaderValueString;
 
 /// `Referer` header, defined in
-/// [RFC7231](http://tools.ietf.org/html/rfc7231#section-5.5.2)
+/// [RFC7231](https://datatracker.ietf.org/doc/html/rfc7231#section-5.5.2)
 ///
 /// The `Referer` \[sic\] header field allows the user agent to specify a
 /// URI reference for the resource from which the target URI was obtained
@@ -25,7 +25,6 @@ use util::HeaderValueString;
 /// # Examples
 ///
 /// ```
-/// # extern crate headers;
 /// use headers::Referer;
 ///
 /// let r = Referer::from_static("/People.html#tim");
@@ -44,7 +43,7 @@ impl Referer {
     /// # Panic
     ///
     /// Panics if the string is not a legal header value.
-    pub fn from_static(s: &'static str) -> Referer {
+    pub const fn from_static(s: &'static str) -> Referer {
         Referer(HeaderValueString::from_static(s))
     }
 }
